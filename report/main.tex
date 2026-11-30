@@ -1,0 +1,358 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T2A, T1]{fontenc}
+\usepackage[ukrainian,english]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+
+% Monospace font for code, type names, functions, etc.
+\usepackage[varqu]{inconsolata}
+% Inconsolata has no Cyrillic (T2A) glyphs, so monospace text is set in T1
+\newcommand{\monofont}{\fontencoding{T1}\selectfont\ttfamily}
+\newcommand{\code}[1]{{\monofont #1}}
+\renewcommand{\UrlFont}{\monofont}
+
+\usepackage{newunicodechar}
+\newunicodechar{ʼ}{'}
+
+\newcommand{\Tr}{\operatorname{Tr}}
+
+\lstset{
+    basicstyle=\monofont\small,
+    upquote=true,
+    breaklines=true,
+    frame=single,
+    columns=fullflexible,
+    backgroundcolor=\color{gray!10},
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{teal},
+}
+
+\lstdefinelanguage{Rust}{
+    keywords={as,break,const,continue,else,enum,fn,for,if,impl,in,let,loop,match,mod,mut,pub,return,self,Self,struct,use,where,while},
+    sensitive=true,
+    comment=[l]{//},
+    string=[b]",
+}
+
+\lstdefinestyle{ruststyle}{
+    language=Rust,
+    basicstyle=\monofont\footnotesize,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=8pt,
+    tabsize=4,
+    showstringspaces=false,
+    frame=single,
+    breaklines=true,
+    columns=fullflexible,
+    backgroundcolor=\color{gray!10},
+    keywordstyle=\color{blue!70!black}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{teal},
+}
+
+% Bit representations of field elements: fixed-width columns, 8-bit groups
+\lstdefinestyle{bitstyle}{
+    basicstyle=\monofont\footnotesize,
+    columns=fixed,
+    basewidth=0.5em,
+    keepspaces=true,
+    breaklines=false,
+    frame=single,
+    backgroundcolor=\color{gray!10},
+}
+
+\title{Спеціальні розділи обчислювальної математики\\
+Компʼютерний практикум №3\\[1em]
+Реалізація операцій у скінченних полях характеристики 2\\
+(поліноміальний базис)}
+\author{ФІ-43 Редько Микита}
+\date{\today}
+
+\begin{document}
+\selectlanguage{ukrainian}
+
+\maketitle
+
+\section{Мета роботи}
+Одержання практичних навичок програмної реалізації обчислень у полі Галуа
+характеристики 2 в поліноміальному базисі; ознайомлення з прийомами ефективної
+реалізації критичних по часу ділянок програмного коду та методами оцінки їх
+ефективності.
+
+\section{Реалізація}
+
+Згідно з варіантом 6 реалізовано поле $GF(2^{239})$ з генератором
+$p(x) = x^{239} + x^{15} + x^2 + x + 1$ у поліноміальному базисі.
+Елемент поля зберігається як масив із чотирьох 64-бітних слів у порядку
+little-endian: біт $i$ масиву "--- коефіцієнт при $x^i$. Нередукований добуток
+(степінь до 476) займає вісім слів. Реалізовано такі операції:
+\begin{sloppypar}
+\begin{itemize}
+    \item \code{zero\_gf}, \code{one\_gf} "--- константи 0 та 1;
+    \item \code{add\_gf} "--- додавання (XOR відповідних слів);
+    \item \code{mult\_gf} "--- множення: добуток многочленів без переносів
+          (\code{mult\_poly}) з подальшою редукцією за модулем $p(x)$
+          (\code{reduce\_gf});
+    \item \code{square\_gf} "--- піднесення до квадрата: оскільки
+          $\bigl(\sum a_i x^i\bigr)^2 = \sum a_i x^{2i}$, між бітами вставляються
+          нулі, після чого результат редукується;
+    \item \code{trace\_gf} "--- слід $\Tr(a) = a + a^2 + \dots + a^{2^{m-1}}$
+          за означенням; \code{trace\_with\_mask\_gf} "--- слід через наперед
+          обчислену маску $\Tr(x^i)$, що можливо завдяки лінійності сліду
+          (для нашого генератора $\Tr(a) = a_0 \oplus a_{237}$);
+    \item \code{horner\_exponentiation\_gf} "--- піднесення до степеня
+          $n \le 2^m - 1$ за схемою Горнера;
+    \item \code{inverse\_fermat\_gf} "--- обернений елемент
+          $a^{-1} = a^{2^m - 2} = \bigl(a^{2^{m-2}} \cdots a^2 \cdot a\bigr)^2$
+          за схемою Горнера;
+    \item \code{gf\_to\_bits}, \code{bits\_to\_gf} "--- перетворення елемента
+          в 239-бітний рядок і навпаки (крайній лівий символ відповідає
+          $x^{238}$, крайній правий "--- $x^0$).
+\end{itemize}
+\end{sloppypar}
+
+Оскільки генератор розріджений, редукція використовує
+\[
+    x^{239} \equiv x^{15} + x^2 + x + 1 \pmod{p(x)}:
+\]
+старша частина многочлена $c_H \cdot x^{239}$ замінюється на
+$c_H \cdot (x^{15} + x^2 + x + 1)$. Для добутку достатньо двох таких раундів
+по пʼять операцій «зсув + XOR».
+
+\section{Результати}
+
+\subsection{Тестові елементи}
+
+Як тестові використано фіксовані елементи $a$, $b$ та показник
+\[
+    n = \text{\code{0x00007C8E8FBFD62E\ C7655C4124FDE630\ C3200183D6C1E541\ 4A160F634228AEAE}}.
+\]
+Бітові зображення елементів та результатів операцій над ними (розряди
+згруповано по 8, починаючи з молодших):
+
+\begin{lstlisting}[style=bitstyle]
+a =                         0110111 11010010 00011010 01101000 11010100 00000011
+         01101010 10111011 10110001 01101100 00100110 01011010 10010110 00011001
+         10110101 11101000 01001000 00001010 11010011 11011101 01101010 01000111
+         00110001 00001000 01111000 00011101 00011110 01100100 01000111 01110011
+
+b =                         0100100 01001111 10111111 11000001 11010001 10001001
+         11011011 11001001 10101001 11000110 00000011 01100010 11111100 11000011
+         01101000 10000111 11101010 00010010 01011110 00100111 11000101 11100010
+         11111010 10110100 01100111 01010011 00001111 11001011 10000011 01000001
+
+a + b =                     0010011 10011101 10100101 10101001 00000101 10001010
+         10110001 01110010 00011000 10101010 00100101 00111000 01101010 11011010
+         11011101 01101111 10100010 00011000 10001101 11111010 10101111 10100101
+         11001011 10111100 00011111 01001110 00010001 10101111 11000100 00110010
+
+a * b =                     0111111 00111110 00110100 01010100 00011101 01101001
+         01011101 10101101 00010110 11100011 10011000 01111010 10111101 11010010
+         10111101 00011101 00000001 10110111 11000010 00111010 11000111 11110010
+         00111101 00100110 11010110 11101010 00110111 00100111 01001011 11100000
+
+a^2 =                       0110011 10010001 01111111 00111100 00011001 10111100
+         11011011 10010110 00111111 10110100 00000000 00110110 10001110 11101011
+         11110101 10110101 10100010 00011110 11001010 00110100 00101000 11001101
+         10101101 11111011 10011011 10001001 01011101 10011100 10010101 00111101
+
+a^n =                       0010010 10001111 01010101 10000000 01000100 00101011
+         11100100 01011110 00010010 01001000 11100000 11010100 00101100 00111000
+         10101011 00111100 00000101 00111000 00001111 00100100 01100111 01110000
+         01001101 01011010 11000101 11111011 01100001 00001100 00010000 10101100
+
+a^(-1) =                    1010010 00110001 11100010 01100001 01011111 01100000
+         11111001 10000000 01100001 00010111 11011110 10011010 11110001 00111111
+         00001110 10110000 11001110 00100001 11100111 00110001 01000011 10100100
+         01101100 11110011 00001111 01010001 00101001 10110111 00100011 01000000
+\end{lstlisting}
+
+Також $\Tr(a) = 0$. Тести порівнюють результати програми з цими значеннями,
+які отримано незалежно в SageMath (\url{https://sagecell.sagemath.org})
+за таким скриптом:
+
+\begin{lstlisting}[language=Python, basicstyle=\monofont\footnotesize, showstringspaces=false]
+R.<x> = GF(2)[]
+p = x^239 + x^15 + x^2 + x + 1
+print("p irreducible:", p.is_irreducible())
+F.<z> = GF(2^239, modulus=p)
+
+def from_bits(s):  # leftmost char = coefficient of z^238
+    return sum(int(c) * z^i for i, c in enumerate(reversed(s)))
+
+def to_bits(e):
+    return ''.join(str(c) for c in reversed(e.polynomial().list())).zfill(239)
+
+A = from_bits("011011111010010000110100110100011010100000000110110101010111"
+              "011101100010110110000100110010110101001011000011001101101011"
+              "110100001001000000010101101001111011101011010100100011100110"
+              "00100001000011110000001110100011110011001000100011101110011")
+B = from_bits("010010001001111101111111100000111010001100010011101101111001"
+              "001101010011100011000000011011000101111110011000011011010001"
+              "000011111101010000100100101111000100111110001011110001011111"
+              "01010110100011001110101001100001111110010111000001101000001")
+N = 0x00007C8E8FBFD62EC7655C4124FDE630C3200183D6C1E5414A160F634228AEAE
+
+print("A_PLUS_B  =", to_bits(A + B))
+print("A_TIMES_B =", to_bits(A * B))
+print("A_SQUARED =", to_bits(A^2))
+print("A_POW_N   =", to_bits(A^N))
+print("A_INVERSE =", to_bits(A^-1))
+print("Tr(A)     =", A.trace())
+\end{lstlisting}
+
+\subsection{Дистрибутивність}
+
+Перевіряється $(a + b) \cdot c = b \cdot c + c \cdot a$ для 10 наборів
+випадкових елементів.
+
+\begin{lstlisting}[style=ruststyle]
+#[test]
+fn test_distributivity() {
+    let mut rng = rand::rng();
+    for _ in 0..10 {
+        let a = random_gf(&mut rng);
+        let b = random_gf(&mut rng);
+        let c = random_gf(&mut rng);
+
+        assert_eq!(
+            mult_gf(&add_gf(&a, &b), &c),
+            add_gf(&mult_gf(&b, &c), &mult_gf(&c, &a))
+        );
+    }
+}
+\end{lstlisting}
+
+Приклад для тестових $a$, $b$ та випадкового $c$:
+
+\begin{lstlisting}[style=bitstyle]
+c =                                1111001 00101001 00100101 01101001 10100110 00001100
+                11001011 01011000 11000010 10000001 11001010 10011000 10101001 11011101
+                11101010 01110100 10100010 00110000 00100101 01011110 10101111 11010001
+                11101001 00110001 01001000 10010010 11100110 00110010 01101100 00010110
+
+(a + b) * c =                      1101010 00011101 00100111 11101111 10010110 00100110
+                10011110 10100001 00110100 10110100 00011001 01110000 01011010 10101100
+                00110110 10110111 10011000 01000101 10100111 01001110 01100010 10110010
+                11111100 10111011 01111110 01000010 01011100 11001101 01110100 00001101
+
+b * c + c * a =                    1101010 00011101 00100111 11101111 10010110 00100110
+                10011110 10100001 00110100 10110100 00011001 01110000 01011010 10101100
+                00110110 10110111 10011000 01000101 10100111 01001110 01100010 10110010
+                11111100 10111011 01111110 01000010 01011100 11001101 01110100 00001101
+\end{lstlisting}
+
+\subsection{Порядок мультиплікативної групи}
+
+Перевіряється $d^{2^m - 1} = 1$ для трьох випадкових ненульових $d$.
+
+\begin{lstlisting}[style=ruststyle]
+fn group_order() -> [u64; LIMBS] {
+    let mut n = [u64::MAX; LIMBS];
+    n[LIMBS - 1] = TOP_LIMB_MASK;
+    n
+}
+
+#[test]
+fn test_group_order() {
+    let mut rng = rand::rng();
+    for _ in 0..3 {
+        let d = random_nonzero_gf(&mut rng);
+
+        assert_eq!(horner_exponentiation_gf(&d, &group_order()), one_gf());
+    }
+}
+\end{lstlisting}
+
+Приклад для $d = a$:
+
+\begin{lstlisting}[style=bitstyle]
+a^(2^239 - 1) =                    0000000 00000000 00000000 00000000 00000000 00000000
+                00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+                00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+                00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000001
+\end{lstlisting}
+
+\subsection{Власні тести}
+
+Окрім тотожностей із завдання, перевіряються:
+\begin{itemize}
+    \item конвертування елементів у рядки й назад, некоректні рядки;
+    \item $a + 0 = a$, $a + a = 0$, $a \cdot 1 = a$, $a \cdot 0 = 0$;
+    \item редукція $x^{238} \cdot x$ та $x^{238} \cdot x^{238}$;
+    \item $a^2 = a \cdot a$, $a^0 = 1$, $a \cdot a^{-1} = 1$, відсутність
+          оберненого для 0;
+    \item $\Tr(0) = 0$, $\Tr(1) = 1$ та збіг сліду через маску зі слідом
+          за означенням.
+\end{itemize}
+
+\section{Підтвердження проходження тестів}
+
+Нижче наведено результат запуску \code{cargo test}; усі 10 тестів пройшли успішно.
+
+\begin{lstlisting}[basicstyle=\monofont\scriptsize]
+test tests::test_add ... ok
+test tests::test_bits_conversion ... ok
+test tests::test_distributivity ... ok
+test tests::test_exponentiation ... ok
+test tests::test_group_order ... ok
+test tests::test_inverse ... ok
+test tests::test_mult ... ok
+test tests::test_mult_reduction ... ok
+test tests::test_square ... ok
+test tests::test_trace ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+\end{lstlisting}
+
+\section{Результати бенчмарків}
+
+Середній час виконання операцій (пункт В завдання) наведено
+в таблиці~\ref{tab:benchmarks} у наносекундах на одну операцію.
+Для кожної операції виконано прогрівальний прохід і вимірювання на 10000
+наборах випадкових елементів (для сліду за означенням, піднесення до степеня
+та оберненого елемента "--- на 1000).
+Результати отримано командою \code{cargo run -{}-release} на Apple M1 Pro.
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{|l|r|}
+        \hline
+        \textbf{Операція} & \textbf{Час, нс/операцію} \\
+        \hline
+        Додавання & 1.6 \\
+        Множення & 1692.2 \\
+        \quad лише множення многочленів & 1607.5 \\
+        \quad лише редукція за модулем $p(x)$ & 35.6 \\
+        Піднесення до квадрата & 41.4 \\
+        Слід (за означенням) & 10888.7 \\
+        Слід (через маску) & 1.4 \\
+        Піднесення до степеня (схема Горнера) & 111042.5 \\
+        Обернений елемент (теорема Ферма) & 207699.5 \\
+        Перетворення в бітовий рядок & 487.8 \\
+        Перетворення з бітового рядка & 816.5 \\
+        \hline
+    \end{tabular}
+    \caption{Середній час виконання операцій}
+    \label{tab:benchmarks}
+\end{table}
+
+Час множення майже повністю припадає на множення многочленів, а редукція
+завдяки розрідженому генератору займає лише кілька десятків наносекунд.
+Піднесення до квадрата приблизно в 40 разів швидше за множення, оскільки
+не потребує множення многочленів. Слід через маску приблизно у 8000 разів швидший
+за слід за означенням (238 піднесень до квадрата).
+
+Обчислення оберненого елемента приблизно вдвічі повільніше за піднесення
+до випадкового степеня: показник $2^{239} - 2$ містить 238 одиничних бітів
+проти близько 120 у випадкового показника, тобто множень удвічі більше.
+
+\end{document}

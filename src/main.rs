@@ -301,12 +301,6 @@ fn main() {
         });
     }
 
-    measure("Zero", &inputs, |_| {
-        black_box(zero_gf());
-    });
-    measure("One", &inputs, |_| {
-        black_box(one_gf());
-    });
     measure("Addition", &inputs, |input| {
         black_box(add_gf(&input.a, &input.b));
     });
